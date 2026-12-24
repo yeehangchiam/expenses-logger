@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script src="[https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2](https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2)"></script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QuickLog RM · Expense Logger</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: linear-gradient(160deg, #e8f0fe 0%, #f1f5f9 45%, #dbeafe 100%);
+      min-height: 100vh;
+    }
+    /* Smooth scrollbars for mobile pills */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    @keyframes slideUpFade {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-toast {
+      animation: slideUpFade 0.22s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="text-slate-800 antialiased flex justify-center py-0 sm:py-6 px-0 sm:px-4">
+
+  <!-- Centered Mobile App Frame -->
+  <div class="w-full max-w-md min-h-screen sm:min-h-[820px] sm:rounded-[36px] bg-gradient-to-b from-[#dbeafe]/80 via-[#eff6ff] to-[#f8fafc] sm:shadow-2xl sm:border sm:border-white/80 flex flex-col relative overflow-hidden">
+
+    <!-- Top Status & Brand Header -->
+    <header class="px-4 pt-5 pb-3">
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm shadow-blue-600/30 font-bold text-sm">
+            RM
+          </div>
+          <div>
+            <h1 class="text-sm font-bold text-slate-900 leading-tight">QuickLog</h1>
+            <p class="text-[11px] text-slate-500 leading-tight">iOS Shortcut Companion</p>
+          </div>
+        </div>
+        <button id="toggleSimBtn" class="text-[11px] font-semibold px-2.5 py-1.5 rounded-full bg-white/80 hover:bg-white text-blue-700 border border-blue-200/80 shadow-sm transition flex items-center gap-1">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+          </svg>
+          Simulate
+        </button>
+      </div>
+
+      <!-- Collapsible Simulate Notification Bar -->
+      <div id="simBar" class="hidden mb-3 p-2.5 rounded-2xl bg-white/75 backdrop-blur border border-blue-100 shadow-sm">
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Simulate iOS Notification Payload</span>
+          <button id="closeSimBtn" class="text-[10px] text-slate-400 hover:text-slate-600">Hide</button>
+        </div>
+        <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <button onclick="simulatePayload('tng')" class="shrink-0 text-[11px] font-medium px-2.5 py-1.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition">
+            TNG RM 18.50
+          </button>
+          <button onclick="simulatePayload('shopee')" class="shrink-0 text-[11px] font-medium px-2.5 py-1.5 rounded-xl bg-orange-50 text-orange-700 border border-orange-200 hover:bg-orange-100 transition">
+            ShopeePay RM 45.00
+          </button>
+          <button onclick="simulatePayload('dup')" class="shrink-0 text-[11px] font-medium px-2.5 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition">
+            Duplicate RM 18.50
+          </button>
+          <button onclick="simulatePayload('jpy')" class="shrink-0 text-[11px] font-medium px-2.5 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition">
+            JPY ¥3,200 Foreign
+          </button>
+        </div>
+      </div>
+
+      <!-- Segmented Navigation Bar (4 Tabs) -->
+      <nav class="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-blue-100/70 backdrop-blur border border-white/60">
+        <button data-tab="overview" class="tab-btn py-2 px-1 rounded-xl text-[11px] font-semibold text-slate-600 transition">
+          Overview
+        </button>
+        <button data-tab="income" class="tab-btn py-2 px-1 rounded-xl text-[11px] font-semibold text-slate-600 transition">
+          Income
+        </button>
+        <button data-tab="log" class="tab-btn py-2 px-1 rounded-xl text-[11px] font-semibold bg-white text-blue-700 shadow-sm transition">
+          Log Expense
+        </button>
+        <button data-tab="subs" class="tab-btn py-2 px-1 rounded-xl text-[11px] font-semibold text-slate-600 transition">
+          Subscriptions
+        </button>
+      </nav>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main class="flex-1 px-4 pb-8 overflow-y-auto">
+
+      <!-- ==================== TAB 1: LOG EXPENSE (DEFAULT) ==================== -->
+      <section id="tab-log" class="tab-panel space-y-3.5">
+        <!-- Main Frosted Notification Card -->
+        <div class="bg-white/95 backdrop-blur rounded-3xl p-4 shadow-lg shadow-blue-900/5 border border-white space-y-3.5">
+          <!-- Title & Detected Amount -->
+          <div>
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-lg font-bold text-slate-900 tracking-tight">Expense · Choose Category</h2>
+              <span id="sourceBadge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 shrink-0">
+                TNG eWallet
+              </span>
+            </div>
+            <p id="detectedSummary" class="text-sm text-slate-600 mt-1">
+              Detected <span class="font-bold text-slate-900">RM 18.50</span> · 2026-12-24
+            </p>
+          </div>
+
+          <!-- Raw Notification Snippet Box -->
+          <div class="bg-slate-50 border border-slate-200/80 rounded-2xl p-3">
+            <div class="flex items-center justify-between text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
+              <span>Raw Notification</span>
+              <span id="rawTimestamp">2026-12-24 22:19</span>
+            </div>
+            <p id="rawTextDisplay" class="text-xs text-slate-600 leading-relaxed break-words">
+              TNG eWallet: You paid RM 18.50 to Nasi Lemak Corner · 2026-12-24 22:19
+            </p>
+          </div>
+
+          <!-- Duplicate Guard Banner (Shown automatically when match found within 10 mins) -->
+          <div id="duplicateBanner" class="hidden rounded-2xl bg-amber-50 border border-amber-200 p-3 space-y-2">
+            <div class="flex items-start gap-2">
+              <div class="w-5 h-5 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 mt-0.5">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m0 3.75h.008v.008H12v-.008zM10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
+                </svg>
+              </div>
+              <div class="text-xs text-amber-900">
+                <p id="duplicateMsg" class="font-semibold">Possible duplicate · Same RM 18.50 logged just now</p>
+                <p class="text-[11px] text-amber-700/90 mt-0.5">Useful when both your bank and e-wallet notify you for one payment.</p>
+              </div>
+            </div>
+            <div class="flex gap-2">
+              <button onclick="skipCurrentNotification('Skipped duplicate')" class="flex-1 py-1.5 px-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition">
+                Same one (skip)
+              </button>
+              <button onclick="dismissDuplicateBanner()" class="flex-1 py-1.5 px-2.5 rounded-xl bg-white hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-semibold transition">
+                Log as separate
+              </button>
+            </div>
+          </div>
+
+          <!-- Helper Note -->
+          <p id="helperNote" class="text-[11px] text-slate-500 leading-relaxed">
+            If the amount is correct, tap any category button below to log immediately. For foreign currency notifications, enter the actual RM deducted first.
+          </p>
+
+          <!-- Override Amount Input -->
+          <div>
+            <label for="amountInput" class="block text-xs font-semibold text-slate-700 mb-1.5">
+              Actual amount deducted (RM)
+            </label>
+            <div class="relative">
+              <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">RM</span>
+              <input
+                id="amountInput"
+                type="number"
+                step="0.01"
+                min="0"
+                inputmode="decimal"
+                placeholder="0.00"
+                class="w-full pl-11 pr-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 outline-none text-base font-bold text-slate-900 transition"
+              />
+            </div>
+          </div>
+
+          <!-- One-Tap Category Buttons (2-Column Grid) -->
+          <div id="categoryGrid" class="grid grid-cols-2 gap-2.5 pt-1">
+            <!-- Dynamically rendered by JS with live RM amount -->
+          </div>
+
+          <!-- Secondary Ghost Actions -->
+          <div class="flex gap-2.5 pt-1">
+            <button onclick="markPending()" class="flex-1 py-2.5 px-3 rounded-2xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 text-xs font-semibold transition">
+              Mark Pending
+            </button>
+            <button onclick="skipCurrentNotification('Notification skipped')" class="py-2.5 px-5 rounded-2xl bg-white hover:bg-slate-50 text-slate-500 border border-slate-200 text-xs font-semibold transition">
+              Skip
+            </button>
+          </div>
+        </div>
+
+        <!-- Pending Queue Card (Shown if any items are marked Pending) -->
+        <div id="pendingSection" class="hidden bg-white/85 rounded-3xl p-4 shadow-sm border border-white space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold text-slate-700 uppercase tracking-wider">Pending Review</h3>
+            <span id="pendingCount" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">0</span>
+          </div>
+          <div id="pendingList" class="space-y-2"></div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: OVERVIEW ==================== -->
+      <section id="tab-overview" class="tab-panel hidden space-y-3.5">
+        <!-- Monthly Summary Card -->
+        <div class="bg-gradient-to-br from-blue-600 to-blue-700 rounded-3xl p-5 text-white shadow-lg shadow-blue-700/20">
+          <p class="text-xs font-medium text-blue-100">Monthly Spent (Dec 2026)</p>
+          <h2 id="overviewTotalSpent" class="text-3xl font-extrabold tracking-tight mt-1">RM 0.00</h2>
+          <div class="grid grid-cols-2 gap-3 mt-4 pt-3.5 border-t border-white/15">
+            <div>
+              <p class="text-[10px] uppercase tracking-wider text-blue-200">Income</p>
+              <p id="overviewTotalIncome" class="text-sm font-bold mt-0.5">RM 0.00</p>
+            </div>
+            <div>
+              <p class="text-[10px] uppercase tracking-wider text-blue-200">Net Balance</p>
+              <p id="overviewNetBalance" class="text-sm font-bold mt-0.5">RM 0.00</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Category Breakdown -->
+        <div class="bg-white/95 rounded-3xl p-4 shadow-sm border border-white space-y-3">
+          <h3 class="text-sm font-bold text-slate-900">Category Breakdown</h3>
+          <div id="categoryBreakdown" class="space-y-2.5">
+            <p class="text-xs text-slate-400">No expenses logged yet.</p>
+          </div>
+        </div>
+
+        <!-- Recent Transaction History -->
+        <div class="bg-white/95 rounded-3xl p-4 shadow-sm border border-white space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-slate-900">Recent Transactions</h3>
+            <button onclick="clearAllExpenses()" class="text-[11px] font-medium text-slate-400 hover:text-red-500 transition">Clear all</button>
+          </div>
+          <div id="transactionHistory" class="space-y-2">
+            <p class="text-xs text-slate-400">Your logged expenses will appear here.</p>
+          </div>
+        </div>
+
+        <!-- Webhook / iOS Shortcut URL Hint Card -->
+        <div class="bg-blue-50/90 rounded-3xl p-4 border border-blue-200/80 space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold text-blue-900 flex items-center gap-1.5">
+              <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+              </svg>
+              iOS Shortcut "Open URL" Format
+            </h3>
+            <button onclick="copyShortcutUrl()" class="text-[10px] font-semibold px-2 py-1 rounded-lg bg-white text-blue-700 border border-blue-200 hover:bg-blue-100 transition">
+              Copy
+            </button>
+          </div>
+          <p class="text-[11px] text-blue-800/80 leading-relaxed">
+            Paste this URL into Apple Shortcuts' <strong>Open URL</strong> action after extracting the amount with Regex:
+          </p>
+          <code id="shortcutUrlSample" class="block text-[10px] bg-white rounded-xl p-2.5 text-slate-700 border border-blue-100 break-all font-mono">
+            ?amount=15.50&amp;source=TNG&amp;raw=You+paid+RM+15.50&amp;ts=2026-12-24+22:19
+          </code>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: INCOME ==================== -->
+      <section id="tab-income" class="tab-panel hidden space-y-3.5">
+        <div class="bg-white/95 rounded-3xl p-4 shadow-sm border border-white space-y-3">
+          <h2 class="text-base font-bold text-slate-900">Record Income</h2>
+          <form id="incomeForm" class="space-y-2.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Description</label>
+              <input id="incomeTitle" type="text" required placeholder="e.g., Salary, Refund, Allowance" class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm outline-none focus:bg-white focus:border-blue-500 transition"/>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Amount (RM)</label>
+                <input id="incomeAmount" type="number" step="0.01" min="0.01" required placeholder="0.00" class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold outline-none focus:bg-white focus:border-blue-500 transition"/>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Source</label>
+                <select id="incomeSource" class="w-full px-3 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm outline-none focus:bg-white focus:border-blue-500 transition">
+                  <option>Maybank MAE</option>
+                  <option>CIMB OCTO</option>
+                  <option>TNG eWallet</option>
+                  <option>ShopeePay</option>
+                  <option>Cash / Other</option>
+                </select>
+              </div>
+            </div>
+            <button type="submit" class="w-full py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm shadow-blue-600/20 transition">
+              + Add Income
+            </button>
+          </form>
+        </div>
+
+        <div class="bg-white/95 rounded-3xl p-4 shadow-sm border border-white space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-slate-900">Recorded Income</h3>
+            <span id="incomeTotalBadge" class="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">RM 0.00</span>
+          </div>
+          <div id="incomeList" class="space-y-2">
+            <p class="text-xs text-slate-400">No income recorded yet.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: SUBSCRIPTIONS ==================== -->
+      <section id="tab-subs" class="tab-panel hidden space-y-3.5">
+        <div class="bg-white/95 rounded-3xl p-4 shadow-sm border border-white flex items-center justify-between">
+          <div>
+            <p class="text-xs font-medium text-slate-500">Active Monthly Total</p>
+            <h2 id="subsTotal" class="text-2xl font-extrabold text-slate-900 mt-0.5">RM 0.00</h2>
+          </div>
+          <div class="w-10 h-10 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+            </svg>
+          </div>
+        </div>
+
+        <!-- Add Subscription Form -->
+        <div class="bg-white/95 rounded-3xl p-4 shadow-sm border border-white">
+          <form id="subForm" class="flex gap-2">
+            <input id="subName" type="text" required placeholder="Service name (e.g., iCloud+)" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs outline-none focus:bg-white focus:border-blue-500"/>
+            <input id="subAmount" type="number" step="0.01" min="0.01" required placeholder="RM" class="w-20 px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold outline-none focus:bg-white focus:border-blue-500"/>
+            <button type="submit" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shrink-0 transition">Add</button>
+          </form>
+        </div>
+
+        <!-- Subscriptions List -->
+        <div class="bg-white/95 rounded-3xl p-4 shadow-sm border border-white space-y-2">
+          <h3 class="text-sm font-bold text-slate-900 mb-2">Recurring Bills</h3>
+          <div id="subsList" class="space-y-2"></div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Toast Notification Banner -->
+    <div id="toast" class="hidden fixed sm:absolute bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-semibold shadow-xl flex items-center gap-2 whitespace-nowrap animate-toast">
+      <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+      <span id="toastText">Saved</span>
+    </div>
+
+  </div>
+
+  <script>
+    // =========================================================================
+    // STATE & CONSTANTS
+    // =========================================================================
+    const STORAGE_KEYS = {
+      expenses: 'quicklog_rm_expenses_v1',
+      income: 'quicklog_rm_income_v1',
+      subs: 'quicklog_rm_subs_v1',
+      pending: 'quicklog_rm_pending_v1'
+    };
+
+    const CATEGORIES = [
+      { id: 'food', label: 'Food & Drink', icon: '🍜' },
+      { id: 'transport', label: 'Transport', icon: '🚗' },
+      { id: 'badminton', label: 'Badminton', icon: '🏸' },
+      { id: 'groceries', label: 'Groceries', icon: '🛒' },
+      { id: 'shopping', label: 'Shopping', icon: '🛍️' },
+      { id: 'other', label: 'Other', icon: '📌' }
+    ];
+
+    // Current active notification loaded into the "Log Expense" card
+    let currentNotification = {
+      amount: 18.50,
+      currency: 'RM',
+      source: 'TNG eWallet',
+      raw: 'TNG eWallet: You paid RM 18.50 to Nasi Lemak Corner · 2026-12-24 22:19',
+      ts: '2026-12-24 22:19'
+    };
+
+    let duplicateDismissed = false;
+
+    // Load or seed initial data from localStorage
+    function loadJSON(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch {
+        return fallback;
+      }
+    }
+
+    let expenses = loadJSON(STORAGE_KEYS.expenses, [
+      {
+        id: 'seed-1',
+        amount: 24.90,
+        category: 'Food & Drink',
+        source: 'Maybank MAE',
+        raw: 'MAE: DuitNow QR payment of RM 24.90 to Kopitiam Penang',
+        ts: '2026-12-24 13:05',
+        createdAt: Date.now() - 1000 * 60 * 540
+      },
+      {
+        id: 'seed-2',
+        amount: 60.00,
+        category: 'Badminton',
+        source: 'TNG eWallet',
+        raw: 'TNG eWallet: Paid RM 60.00 to Penang Badminton Court',
+        ts: '2026-12-23 20:00',
+        createdAt: Date.now() - 1000 * 60 * 1600
+      }
+    ]);
+
+    let incomes = loadJSON(STORAGE_KEYS.income, [
+      {
+        id: 'inc-1',
+        title: 'Monthly Allowance',
+        amount: 1500.00,
+        source: 'Maybank MAE',
+        ts: '2026-12-01'
+      }
+    ]);
+
+    let subs = loadJSON(STORAGE_KEYS.subs, [
+      { id: 'sub-1', name: 'iCloud+ 200GB', amount: 12.90, active: true },
+      { id: 'sub-2', name: 'Spotify Student', amount: 10.90, active: true },
+      { id: 'sub-3', name: 'Gym Membership', amount: 118.00, active: true }
+    ]);
+
+    let pendingItems = loadJSON(STORAGE_KEYS.pending, []);
+
+    function saveAll() {
+      localStorage.setItem(STORAGE_KEYS.expenses, JSON.stringify(expenses));
+      localStorage.setItem(STORAGE_KEYS.income, JSON.stringify(incomes));
+      localStorage.setItem(STORAGE_KEYS.subs, JSON.stringify(subs));
+      localStorage.setItem(STORAGE_KEYS.pending, JSON.stringify(pendingItems));
+    }
+
+    function formatRM(num) {
+      const val = Number.isFinite(num) ? num : 0;
+      return `RM ${val.toFixed(2)}`;
+    }
+
+    function nowTimestamp() {
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    // =========================================================================
+    // TOAST FEEDBACK
+    // =========================================================================
+    let toastTimer = null;
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toastText').textContent = message;
+      toast.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+      }, 2400);
+    }
+
+    // =========================================================================
+    // URL QUERY PARAMETER PARSING (FOR iOS SHORTCUTS)
+    // =========================================================================
+    function parseQueryParams() {
+      const params = new URLSearchParams(window.location.search);
+      const amountParam = params.get('amount');
+      const sourceParam = params.get('source');
+      const rawParam = params.get('raw');
+      const tsParam = params.get('ts');
+
+      if (amountParam || sourceParam || rawParam || tsParam) {
+        const parsedAmount = parseFloat(String(amountParam || '0').replace(/,/g, ''));
+        currentNotification = {
+          amount: Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0,
+          currency: 'RM',
+          source: sourceParam || 'Bank Alert',
+          raw: rawParam || `${sourceParam || 'Payment'}: Detected RM ${(parsedAmount || 0).toFixed(2)}`,
+          ts: tsParam || nowTimestamp()
+        };
+      }
+    }
+
+    // =========================================================================
+    // SIMULATE NOTIFICATION PAYLOADS
+    // =========================================================================
+    function simulatePayload(type) {
+      duplicateDismissed = false;
+      const ts = nowTimestamp();
+
+      if (type === 'tng') {
+        currentNotification = {
+          amount: 18.50,
+          currency: 'RM',
+          source: 'TNG eWallet',
+          raw: `TNG eWallet: You paid RM 18.50 to Nasi Lemak Corner · ${ts}`,
+          ts
+        };
+      } else if (type === 'shopee') {
+        currentNotification = {
+          amount: 45.00,
+          currency: 'RM',
+          source: 'ShopeePay',
+          raw: `ShopeePay: Payment of RM 45.00 at Lotus's Penang successful · ${ts}`,
+          ts
+        };
+      } else if (type === 'dup') {
+        // Ensure a recent RM 18.50 exists so the Duplicate Guard immediately triggers
+        const hasRecent = expenses.some(
+          (e) => Math.abs(e.amount - 18.50) < 0.001 && Date.now() - (e.createdAt || 0) <= 10 * 60 * 1000
+        );
+        if (!hasRecent) {
+          expenses.unshift({
+            id: 'dup-seed-' + Date.now(),
+            amount: 18.50,
+            category: 'Food & Drink',
+            source: 'Maybank MAE',
+            raw: 'Maybank MAE: Reload to TNG eWallet RM 18.50',
+            ts,
+            createdAt: Date.now() - 1000 * 60 * 2
+          });
+          saveAll();
+          renderOverview();
+        }
+        currentNotification = {
+          amount: 18.50,
+          currency: 'RM',
+          source: 'TNG eWallet',
+          raw: `TNG eWallet: Received reload / payment of RM 18.50 · ${ts}`,
+          ts
+        };
+      } else if (type === 'jpy') {
+        currentNotification = {
+          amount: 0,
+          currency: 'JPY',
+          source: 'CIMB OCTO',
+          raw: `CIMB OCTO: Foreign spend JPY ¥3,200 at Lawson Osaka · ${ts}. Enter actual RM deducted below.`,
+          ts
+        };
+      }
+
+      switchTab('log');
+      renderNotificationCard();
+      showToast('Simulated notification loaded');
+    }
+
+    // =========================================================================
+    // LOG EXPENSE TAB RENDERING
+    // =========================================================================
+    function renderNotificationCard() {
+      const amountInput = document.getElementById('amountInput');
+      const sourceBadge = document.getElementById('sourceBadge');
+      const detectedSummary = document.getElementById('detectedSummary');
+      const rawTimestamp = document.getElementById('rawTimestamp');
+      const rawTextDisplay = document.getElementById('rawTextDisplay');
+      const helperNote = document.getElementById('helperNote');
+
+      sourceBadge.textContent = currentNotification.source;
+      rawTimestamp.textContent = currentNotification.ts;
+      rawTextDisplay.textContent = currentNotification.raw;
+
+      const datePart = (currentNotification.ts || '').split(' ')[0] || 'Today';
+      if (currentNotification.currency !== 'RM') {
+        detectedSummary.innerHTML = `Detected <span class="font-bold text-indigo-700">Foreign (${currentNotification.currency})</span> · ${datePart}`;
+        helperNote.textContent = 'Foreign currency notification detected. Enter the actual RM amount deducted from your bank/e-wallet before tapping a category.';
+        amountInput.value = '';
+        amountInput.focus();
+      } else {
+        detectedSummary.innerHTML = `Detected <span class="font-bold text-slate-900">${formatRM(currentNotification.amount)}</span> · ${datePart}`;
+        helperNote.textContent = 'If the amount is correct, tap any category button below to log immediately. For foreign currency notifications, enter the actual RM deducted first.';
+        amountInput.value = currentNotification.amount > 0 ? currentNotification.amount.toFixed(2) : '';
+      }
+
+      renderCategoryButtons();
+      checkDuplicateGuard();
+      renderPendingQueue();
+    }
+
+    function getActiveAmount() {
+      const val = parseFloat(document.getElementById('amountInput').value);
+      return Number.isFinite(val) && val > 0 ? val : 0;
+    }
+
+    function renderCategoryButtons() {
+      const grid = document.getElementById('categoryGrid');
+      const amt = getActiveAmount();
+      const labelAmt = amt > 0 ? formatRM(amt) : 'RM --';
+
+      grid.innerHTML = CATEGORIES.map(cat => `
+        <button
+          onclick="logExpense('${cat.label}')"
+          class="group py-3 px-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white shadow-sm shadow-blue-600/20 transition flex flex-col items-center justify-center text-center"
+        >
+          <span class="text-xs font-extrabold tracking-tight leading-tight">${labelAmt}</span>
+          <span class="text-[11px] font-medium text-blue-100 mt-0.5 leading-tight">${cat.icon} ${cat.label}</span>
+        </button>
+      `).join('');
+    }
+
+    function checkDuplicateGuard() {
+      const banner = document.getElementById('duplicateBanner');
+      const msg = document.getElementById('duplicateMsg');
+      const amt = getActiveAmount();
+
+      if (duplicateDismissed || amt <= 0) {
+        banner.classList.add('hidden');
+        return;
+      }
+
+      const tenMinsAgo = Date.now() - 10 * 60 * 1000;
+      const match = expenses.find(
+        (e) => Math.abs(e.amount - amt) < 0.001 && (e.createdAt || 0) >= tenMinsAgo
+      );
+
+      if (match) {
+        const minsAgo = Math.max(1, Math.round((Date.now() - match.createdAt) / 60000));
+        msg.textContent = `Possible duplicate · Same ${formatRM(amt)} logged ${minsAgo} min${minsAgo > 1 ? 's' : ''} ago`;
+        banner.classList.remove('hidden');
+      } else {
+        banner.classList.add('hidden');
+      }
+    }
+
+    function dismissDuplicateBanner() {
+      duplicateDismissed = true;
+      document.getElementById('duplicateBanner').classList.add('hidden');
+    }
+
+    function logExpense(categoryLabel) {
+      const amt = getActiveAmount();
+      if (amt <= 0) {
+        showToast('Enter an RM amount first');
+        document.getElementById('amountInput').focus();
+        return;
+      }
+
+      const entry = {
+        id: 'exp-' + Date.now(),
+        amount: amt,
+        category: categoryLabel,
+        source: currentNotification.source,
+        raw: currentNotification.raw,
+        ts: currentNotification.ts || nowTimestamp(),
+        createdAt: Date.now()
+      };
+
+      expenses.unshift(entry);
+      saveAll();
+      duplicateDismissed = false;
+      renderOverview();
+      checkDuplicateGuard();
+      showToast(`Saved ${formatRM(amt)} · ${categoryLabel}`);
+    }
+
+    function markPending() {
+      const amt = getActiveAmount();
+      pendingItems.unshift({
+        id: 'pend-' + Date.now(),
+        amount: amt,
+        source: currentNotification.source,
+        raw: currentNotification.raw,
+        ts: currentNotification.ts || nowTimestamp()
+      });
+      saveAll();
+      renderPendingQueue();
+      showToast('Moved to Pending Review');
+    }
+
+    function skipCurrentNotification(msg) {
+      duplicateDismissed = true;
+      document.getElementById('duplicateBanner').classList.add('hidden');
+      showToast(msg || 'Skipped');
+    }
+
+    function renderPendingQueue() {
+      const section = document.getElementById('pendingSection');
+      const count = document.getElementById('pendingCount');
+      const list = document.getElementById('pendingList');
+
+      if (!pendingItems.length) {
+        section.classList.add('hidden');
+        return;
+      }
+      section.classList.remove('hidden');
+      count.textContent = pendingItems.length;
+
+      list.innerHTML = pendingItems.map(item => `
+        <div class="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-slate-50 border border-slate-200/70">
+          <div class="min-w-0">
+            <p class="text-xs font-bold text-slate-800 truncate">${item.amount > 0 ? formatRM(item.amount) : 'Amount needed'} · ${item.source}</p>
+            <p class="text-[10px] text-slate-500 truncate">${item.ts}</p>
+          </div>
+          <button onclick="restorePending('${item.id}')" class="text-[11px] font-semibold px-2.5 py-1 rounded-xl bg-blue-100 text-blue-700 hover:bg-blue-200 shrink-0 transition">
+            Review
+          </button>
+        </div>
+      `).join('');
+    }
+
+    function restorePending(id) {
+      const idx = pendingItems.findIndex(p => p.id === id);
+      if (idx === -1) return;
+      const item = pendingItems.splice(idx, 1)[0];
+      saveAll();
+      currentNotification = {
+        amount: item.amount,
+        currency: 'RM',
+        source: item.source,
+        raw: item.raw,
+        ts: item.ts
+      };
+      duplicateDismissed = false;
+      renderNotificationCard();
+    }
+
+    // =========================================================================
+    // OVERVIEW TAB RENDERING
+    // =========================================================================
+    function renderOverview() {
+      const totalSpent = expenses.reduce((sum, e) => sum + e.amount, 0);
+      const totalIncome = incomes.reduce((sum, i) => sum + i.amount, 0);
+      const net = totalIncome - totalSpent;
+
+      document.getElementById('overviewTotalSpent').textContent = formatRM(totalSpent);
+      document.getElementById('overviewTotalIncome').textContent = formatRM(totalIncome);
+      document.getElementById('overviewNetBalance').textContent = formatRM(net);
+
+      // Category breakdown
+      const breakdownEl = document.getElementById('categoryBreakdown');
+      if (!expenses.length) {
+        breakdownEl.innerHTML = `<p class="text-xs text-slate-400">No expenses logged yet.</p>`;
+      } else {
+        const totals = {};
+        expenses.forEach(e => {
+          totals[e.category] = (totals[e.category] || 0) + e.amount;
+        });
+        const sorted = Object.entries(totals).sort((a, b) => b[1] - a[1]);
+        breakdownEl.innerHTML = sorted.map(([cat, amt]) => {
+          const pct = totalSpent > 0 ? Math.round((amt / totalSpent) * 100) : 0;
+          return `
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <span class="font-semibold text-slate-700">${cat}</span>
+                <span class="font-bold text-slate-900">${formatRM(amt)} <span class="text-slate-400 font-normal">(${pct}%)</span></span>
+              </div>
+              <div class="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                <div class="h-full rounded-full bg-blue-600" style="width: ${pct}%"></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // Transaction history
+      const histEl = document.getElementById('transactionHistory');
+      if (!expenses.length) {
+        histEl.innerHTML = `<p class="text-xs text-slate-400">Your logged expenses will appear here.</p>`;
+      } else {
+        histEl.innerHTML = expenses.map(e => `
+          <div class="flex items-center justify-between gap-3 p-2.5 rounded-2xl bg-slate-50 border border-slate-100">
+            <div class="min-w-0">
+              <p class="text-xs font-bold text-slate-800">${e.category}</p>
+              <p class="text-[10px] text-slate-500 truncate">${e.source} · ${e.ts}</p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="text-xs font-extrabold text-slate-900">${formatRM(e.amount)}</span>
+              <button onclick="deleteExpense('${e.id}')" title="Delete" class="p-1 text-slate-300 hover:text-red-500 transition">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        `).join('');
+      }
+    }
+
+    function deleteExpense(id) {
+      expenses = expenses.filter(e => e.id !== id);
+      saveAll();
+      renderOverview();
+      checkDuplicateGuard();
+      showToast('Transaction deleted');
+    }
+
+    function clearAllExpenses() {
+      expenses = [];
+      saveAll();
+      renderOverview();
+      checkDuplicateGuard();
+      showToast('All expenses cleared');
+    }
+
+    function copyShortcutUrl() {
+      const text = `${window.location.origin}${window.location.pathname}?amount=15.50&source=TNG&raw=You+paid+RM+15.50&ts=2026-12-24+22:19`;
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('Shortcut URL format copied');
+      } catch {
+        showToast('Copy failed');
+      }
+      document.body.removeChild(ta);
+    }
+
+    // =========================================================================
+    // INCOME TAB RENDERING
+    // =========================================================================
+    function renderIncome() {
+      const total = incomes.reduce((s, i) => s + i.amount, 0);
+      document.getElementById('incomeTotalBadge').textContent = formatRM(total);
+      const list = document.getElementById('incomeList');
+
+      if (!incomes.length) {
+        list.innerHTML = `<p class="text-xs text-slate-400">No income recorded yet.</p>`;
+        return;
+      }
+
+      list.innerHTML = incomes.map(i => `
+        <div class="flex items-center justify-between p-2.5 rounded-2xl bg-slate-50 border border-slate-100">
+          <div class="min-w-0">
+            <p class="text-xs font-bold text-slate-800 truncate">${i.title}</p>
+            <p class="text-[10px] text-slate-500">${i.source} · ${i.ts}</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="text-xs font-extrabold text-emerald-600">+${formatRM(i.amount)}</span>
+            <button onclick="deleteIncome('${i.id}')" class="p-1 text-slate-300 hover:text-red-500 transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function deleteIncome(id) {
+      incomes = incomes.filter(i => i.id !== id);
+      saveAll();
+      renderIncome();
+      renderOverview();
+      showToast('Income removed');
+    }
+
+    // =========================================================================
+    // SUBSCRIPTIONS TAB RENDERING
+    // =========================================================================
+    function renderSubs() {
+      const activeTotal = subs.filter(s => s.active).reduce((sum, s) => sum + s.amount, 0);
+      document.getElementById('subsTotal').textContent = formatRM(activeTotal);
+      const list = document.getElementById('subsList');
+
+      list.innerHTML = subs.map(s => `
+        <div class="flex items-center justify-between p-2.5 rounded-2xl bg-slate-50 border border-slate-100 ${s.active ? '' : 'opacity-55'}">
+          <div class="min-w-0">
+            <p class="text-xs font-bold text-slate-800 truncate">${s.name}</p>
+            <p class="text-[11px] font-semibold text-blue-700">${formatRM(s.amount)} / month</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button onclick="toggleSub('${s.id}')" class="text-[10px] font-semibold px-2.5 py-1 rounded-full border transition ${s.active ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-500 border-slate-300'}">
+              ${s.active ? 'Active' : 'Paused'}
+            </button>
+            <button onclick="deleteSub('${s.id}')" class="p-1 text-slate-300 hover:text-red-500 transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function toggleSub(id) {
+      const sub = subs.find(s => s.id === id);
+      if (sub) {
+        sub.active = !sub.active;
+        saveAll();
+        renderSubs();
+      }
+    }
+
+    function deleteSub(id) {
+      subs = subs.filter(s => s.id !== id);
+      saveAll();
+      renderSubs();
+    }
+
+    // =========================================================================
+    // TAB NAVIGATION
+    // =========================================================================
+    function switchTab(tabName) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+      document.getElementById(`tab-${tabName}`).classList.remove('hidden');
+
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        if (btn.dataset.tab === tabName) {
+          btn.className = 'tab-btn py-2 px-1 rounded-xl text-[11px] font-semibold bg-white text-blue-700 shadow-sm transition';
+        } else {
+          btn.className = 'tab-btn py-2 px-1 rounded-xl text-[11px] font-semibold text-slate-600 hover:text-slate-900 transition';
+        }
+      });
+
+      if (tabName === 'overview') renderOverview();
+      if (tabName === 'income') renderIncome();
+      if (tabName === 'subs') renderSubs();
+    }
+
+    // =========================================================================
+    // EVENT LISTENERS & INIT
+    // =========================================================================
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    document.getElementById('amountInput').addEventListener('input', () => {
+      duplicateDismissed = false;
+      renderCategoryButtons();
+      checkDuplicateGuard();
+    });
+
+    document.getElementById('toggleSimBtn').addEventListener('click', () => {
+      document.getElementById('simBar').classList.toggle('hidden');
+    });
+
+    document.getElementById('closeSimBtn').addEventListener('click', () => {
+      document.getElementById('simBar').classList.add('hidden');
+    });
+
+    document.getElementById('incomeForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const title = document.getElementById('incomeTitle').value.trim();
+      const amount = parseFloat(document.getElementById('incomeAmount').value);
+      const source = document.getElementById('incomeSource').value;
+      if (!title || !Number.isFinite(amount) || amount <= 0) return;
+
+      incomes.unshift({
+        id: 'inc-' + Date.now(),
+        title,
+        amount,
+        source,
+        ts: nowTimestamp().split(' ')[0]
+      });
+      saveAll();
+      e.target.reset();
+      renderIncome();
+      renderOverview();
+      showToast(`Added income ${formatRM(amount)}`);
+    });
+
+    document.getElementById('subForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = document.getElementById('subName').value.trim();
+      const amount = parseFloat(document.getElementById('subAmount').value);
+      if (!name || !Number.isFinite(amount) || amount <= 0) return;
+
+      subs.unshift({
+        id: 'sub-' + Date.now(),
+        name,
+        amount,
+        active: true
+      });
+      saveAll();
+      e.target.reset();
+      renderSubs();
+      showToast(`Added ${name}`);
+    });
+
+    // Initialize app on load
+    parseQueryParams();
+    renderNotificationCard();
+    renderOverview();
+    renderIncome();
+    renderSubs();
+  </script>
+</body>
+</html>
