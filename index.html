@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script src="[https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2](https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2)"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>QuickLog RM · Expense Logger</title>
@@ -343,6 +343,110 @@
 
   <script>
     // =========================================================================
+    // SUPABASE CONFIG & DATA HELPERS
+    // =========================================================================
+    const SUPABASE_URL = 'https://ywhurihtadfwmshhleep.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_VHvSLmfGlicJFJsgkIr1ig_NwzDSgRT';
+
+    // Only use Supabase once real credentials are filled in and the CDN loaded;
+    // otherwise the app falls back to localStorage.
+    const isSupabaseConfigured =
+      typeof window.supabase !== 'undefined' &&
+      !SUPABASE_URL.includes('YOUR_PROJECT_ID') &&
+      !SUPABASE_ANON_KEY.includes('YOUR_ANON_PUBLIC_KEY');
+
+    const db = isSupabaseConfigured
+      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+      : null;
+
+    // 1. Check for duplicate within the last 10 minutes
+    async function checkDuplicate(amount) {
+      if (!db) return null;
+      const tenMinsAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+      const { data, error } = await db
+        .from('expenses')
+        .select('id, source, category, occurred_at')
+        .eq('amount', amount)
+        .gte('occurred_at', tenMinsAgo)
+        .limit(1);
+
+      if (error) console.error(error);
+      return data?.[0] ?? null;
+    }
+
+    // 2. Log a new expense (one-tap category button)
+    async function logExpense({ amount, source, category, rawText, occurredAt }) {
+      if (!db) return null;
+      const { data, error } = await db
+        .from('expenses')
+        .insert([{
+          amount: Number(amount),
+          source,
+          category,
+          raw_text: rawText,
+          occurred_at: occurredAt || new Date().toISOString()
+        }])
+        .select();
+
+      if (error) {
+        alert('Save failed: ' + error.message);
+        return null;
+      }
+      return data[0];
+    }
+
+    // 3. Load recent expenses for Overview tab
+    async function fetchExpenses() {
+      if (!db) return [];
+      const { data, error } = await db
+        .from('expenses')
+        .select('*')
+        .order('occurred_at', { ascending: false })
+        .limit(100);
+
+      if (error) {
+        console.error(error);
+        return null;
+      }
+      return data || [];
+    }
+
+    // Convert a Supabase row into the shape the UI already uses
+    function dbRowToExpense(row) {
+      const d = new Date(row.occurred_at);
+      const valid = !Number.isNaN(d.getTime());
+      const date = valid ? d : new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      return {
+        id: row.id,
+        amount: Number(row.amount) || 0,
+        category: row.category,
+        source: row.source,
+        raw: row.raw_text || '',
+        ts: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`,
+        createdAt: valid ? d.getTime() : Date.now()
+      };
+    }
+
+    // Accept both "YYYY-MM-DD HH:MM" and full ISO timestamps
+    function timestampToIso(ts) {
+      if (!ts) return new Date().toISOString();
+      const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(ts) ? ts.replace(' ', 'T') : ts;
+      const d = new Date(normalized);
+      return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+    }
+
+    async function refreshExpensesFromSupabase() {
+      if (!isSupabaseConfigured) return;
+      const rows = await fetchExpenses();
+      if (!rows) return; // keep cached data if the request failed
+      expenses = rows.map(dbRowToExpense);
+      saveAll();
+      renderOverview();
+      checkDuplicateGuard();
+    }
+
+    // =========================================================================
     // STATE & CONSTANTS
     // =========================================================================
     const STORAGE_KEYS = {
@@ -382,7 +486,7 @@
       }
     }
 
-    let expenses = loadJSON(STORAGE_KEYS.expenses, [
+    const SEED_EXPENSES = [
       {
         id: 'seed-1',
         amount: 24.90,
@@ -401,7 +505,9 @@
         ts: '2026-12-23 20:00',
         createdAt: Date.now() - 1000 * 60 * 1600
       }
-    ]);
+    ];
+
+    let expenses = loadJSON(STORAGE_KEYS.expenses, isSupabaseConfigured ? [] : SEED_EXPENSES);
 
     let incomes = loadJSON(STORAGE_KEYS.income, [
       {
@@ -478,7 +584,7 @@
     // =========================================================================
     // SIMULATE NOTIFICATION PAYLOADS
     // =========================================================================
-    function simulatePayload(type) {
+    async function simulatePayload(type) {
       duplicateDismissed = false;
       const ts = nowTimestamp();
 
@@ -504,15 +610,28 @@
           (e) => Math.abs(e.amount - 18.50) < 0.001 && Date.now() - (e.createdAt || 0) <= 10 * 60 * 1000
         );
         if (!hasRecent) {
-          expenses.unshift({
-            id: 'dup-seed-' + Date.now(),
-            amount: 18.50,
-            category: 'Food & Drink',
-            source: 'Maybank MAE',
-            raw: 'Maybank MAE: Reload to TNG eWallet RM 18.50',
-            ts,
-            createdAt: Date.now() - 1000 * 60 * 2
-          });
+          const seedTs = Date.now() - 1000 * 60 * 2;
+          const seedRaw = 'Maybank MAE: Reload to TNG eWallet RM 18.50';
+          if (isSupabaseConfigured) {
+            const row = await logExpense({
+              amount: 18.50,
+              source: 'Maybank MAE',
+              category: 'Food & Drink',
+              rawText: seedRaw,
+              occurredAt: new Date(seedTs).toISOString()
+            });
+            if (row) expenses.unshift(dbRowToExpense(row));
+          } else {
+            expenses.unshift({
+              id: 'dup-seed-' + Date.now(),
+              amount: 18.50,
+              category: 'Food & Drink',
+              source: 'Maybank MAE',
+              raw: seedRaw,
+              ts,
+              createdAt: seedTs
+            });
+          }
           saveAll();
           renderOverview();
         }
@@ -582,7 +701,7 @@
 
       grid.innerHTML = CATEGORIES.map(cat => `
         <button
-          onclick="logExpense('${cat.label}')"
+          onclick="handleLogExpense('${cat.label}')"
           class="group py-3 px-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white shadow-sm shadow-blue-600/20 transition flex flex-col items-center justify-center text-center"
         >
           <span class="text-xs font-extrabold tracking-tight leading-tight">${labelAmt}</span>
@@ -591,7 +710,9 @@
       `).join('');
     }
 
-    function checkDuplicateGuard() {
+    let duplicateCheckSeq = 0;
+
+    async function checkDuplicateGuard() {
       const banner = document.getElementById('duplicateBanner');
       const msg = document.getElementById('duplicateMsg');
       const amt = getActiveAmount();
@@ -601,6 +722,30 @@
         return;
       }
 
+      if (isSupabaseConfigured) {
+        const seq = ++duplicateCheckSeq;
+        let match = null;
+        try {
+          match = await checkDuplicate(amt);
+        } catch (err) {
+          console.error(err);
+        }
+        // Ignore stale responses (amount changed, banner dismissed, another check started)
+        if (seq !== duplicateCheckSeq || duplicateDismissed || getActiveAmount() !== amt) return;
+
+        if (match) {
+          let when = new Date(match.occurred_at).getTime();
+          if (Number.isNaN(when)) when = Date.now();
+          const minsAgo = Math.max(1, Math.round((Date.now() - when) / 60000));
+          msg.textContent = `Possible duplicate · Same ${formatRM(amt)} logged ${minsAgo} min${minsAgo > 1 ? 's' : ''} ago`;
+          banner.classList.remove('hidden');
+        } else {
+          banner.classList.add('hidden');
+        }
+        return;
+      }
+
+      // localStorage fallback
       const tenMinsAgo = Date.now() - 10 * 60 * 1000;
       const match = expenses.find(
         (e) => Math.abs(e.amount - amt) < 0.001 && (e.createdAt || 0) >= tenMinsAgo
@@ -620,7 +765,7 @@
       document.getElementById('duplicateBanner').classList.add('hidden');
     }
 
-    function logExpense(categoryLabel) {
+    async function handleLogExpense(categoryLabel) {
       const amt = getActiveAmount();
       if (amt <= 0) {
         showToast('Enter an RM amount first');
@@ -628,17 +773,28 @@
         return;
       }
 
-      const entry = {
-        id: 'exp-' + Date.now(),
-        amount: amt,
-        category: categoryLabel,
-        source: currentNotification.source,
-        raw: currentNotification.raw,
-        ts: currentNotification.ts || nowTimestamp(),
-        createdAt: Date.now()
-      };
+      if (isSupabaseConfigured) {
+        const row = await logExpense({
+          amount: amt,
+          source: currentNotification.source,
+          category: categoryLabel,
+          rawText: currentNotification.raw,
+          occurredAt: timestampToIso(currentNotification.ts)
+        });
+        if (!row) return;
+        expenses.unshift(dbRowToExpense(row));
+      } else {
+        expenses.unshift({
+          id: 'exp-' + Date.now(),
+          amount: amt,
+          category: categoryLabel,
+          source: currentNotification.source,
+          raw: currentNotification.raw,
+          ts: currentNotification.ts || nowTimestamp(),
+          createdAt: Date.now()
+        });
+      }
 
-      expenses.unshift(entry);
       saveAll();
       duplicateDismissed = false;
       renderOverview();
@@ -769,7 +925,14 @@
       }
     }
 
-    function deleteExpense(id) {
+    async function deleteExpense(id) {
+      if (isSupabaseConfigured) {
+        const { error } = await db.from('expenses').delete().eq('id', id);
+        if (error) {
+          alert('Delete failed: ' + error.message);
+          return;
+        }
+      }
       expenses = expenses.filter(e => e.id !== id);
       saveAll();
       renderOverview();
@@ -777,7 +940,14 @@
       showToast('Transaction deleted');
     }
 
-    function clearAllExpenses() {
+    async function clearAllExpenses() {
+      if (isSupabaseConfigured) {
+        const { error } = await db.from('expenses').delete().not('id', 'is', null);
+        if (error) {
+          alert('Clear failed: ' + error.message);
+          return;
+        }
+      }
       expenses = [];
       saveAll();
       renderOverview();
@@ -968,6 +1138,7 @@
     renderOverview();
     renderIncome();
     renderSubs();
+    refreshExpensesFromSupabase();
   </script>
 </body>
 </html>
