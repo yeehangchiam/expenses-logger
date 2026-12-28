@@ -5,24 +5,32 @@ import LogExpenseTab from './components/LogExpenseTab';
 import OverviewTab from './components/OverviewTab';
 import IncomeTab from './components/IncomeTab';
 import SubscriptionsTab from './components/SubscriptionsTab';
-import {
-  SEED_EXPENSES,
-  SEED_INCOMES,
-  SEED_SUBS,
-  STORAGE_KEYS
-} from './constants';
-import useLocalStorage from './hooks/useLocalStorage';
 import { formatRM, nowTimestamp, timestampToIso } from './lib/format';
 import { getInitialNotification, initialAmountInput } from './lib/notification';
 import {
+  apiExpenseToUi,
+  apiIncomeToUi,
+  apiPendingToUi,
+  apiSubscriptionToUi,
   checkDuplicate,
-  clearAllExpenseRows,
-  dbRowToExpense,
-  deleteExpenseById,
+  clearExpenses,
+  createExpense,
+  createIncome,
+  createPending,
+  createSubscription,
+  deleteExpense,
+  deleteIncome,
+  deletePending,
+  deleteSubscription,
   fetchExpenses,
-  isSupabaseConfigured,
-  logExpense
-} from './lib/supabase';
+  fetchIncomes,
+  fetchPending,
+  fetchSubscriptions,
+  toggleSubscription
+} from './lib/api';
+
+const DUPLICATE_WINDOW_MINUTES = 10;
+const DUPLICATE_DEBOUNCE_MS = 300;
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('log');
@@ -31,13 +39,10 @@ export default function App() {
     initialAmountInput(getInitialNotification())
   );
 
-  const [expenses, setExpenses] = useLocalStorage(
-    STORAGE_KEYS.expenses,
-    isSupabaseConfigured ? [] : SEED_EXPENSES
-  );
-  const [incomes, setIncomes] = useLocalStorage(STORAGE_KEYS.income, SEED_INCOMES);
-  const [subs, setSubs] = useLocalStorage(STORAGE_KEYS.subs, SEED_SUBS);
-  const [pendingItems, setPendingItems] = useLocalStorage(STORAGE_KEYS.pending, []);
+  const [expenses, setExpenses] = useState([]);
+  const [incomes, setIncomes] = useState([]);
+  const [subs, setSubs] = useState([]);
+  const [pendingItems, setPendingItems] = useState([]);
 
   const [duplicateDismissed, setDuplicateDismissed] = useState(false);
   const [duplicateInfo, setDuplicateInfo] = useState(null);
@@ -60,22 +65,53 @@ export default function App() {
 
   useEffect(() => () => clearTimeout(toastTimerRef.current), []);
 
-  // Load expenses from Supabase on mount (localStorage stays as a fallback cache)
+  // Load all data from the Java API on mount
   useEffect(() => {
-    if (!isSupabaseConfigured) return undefined;
     let cancelled = false;
 
-    fetchExpenses()
-      .then((rows) => {
-        if (cancelled || !rows) return;
-        setExpenses(rows.map(dbRowToExpense));
-      })
-      .catch((err) => console.error(err));
+    Promise.allSettled([
+      fetchExpenses(),
+      fetchIncomes(),
+      fetchSubscriptions(),
+      fetchPending()
+    ]).then(([expensesRes, incomesRes, subsRes, pendingRes]) => {
+      if (cancelled) return;
+      let failed = false;
+
+      if (expensesRes.status === 'fulfilled') {
+        setExpenses(expensesRes.value.map(apiExpenseToUi));
+      } else {
+        failed = true;
+        console.error(expensesRes.reason);
+      }
+      if (incomesRes.status === 'fulfilled') {
+        setIncomes(incomesRes.value.map(apiIncomeToUi));
+      } else {
+        failed = true;
+        console.error(incomesRes.reason);
+      }
+      if (subsRes.status === 'fulfilled') {
+        setSubs(subsRes.value.map(apiSubscriptionToUi));
+      } else {
+        failed = true;
+        console.error(subsRes.reason);
+      }
+      if (pendingRes.status === 'fulfilled') {
+        setPendingItems(pendingRes.value.map(apiPendingToUi));
+      } else {
+        failed = true;
+        console.error(pendingRes.reason);
+      }
+
+      if (failed) {
+        showToast('Could not load data from the API');
+      }
+    });
 
     return () => {
       cancelled = true;
     };
-  }, [setExpenses]);
+  }, []);
 
   // Duplicate guard: check the current amount against expenses from the last 10 minutes
   useEffect(() => {
@@ -84,46 +120,34 @@ export default function App() {
       return undefined;
     }
 
-    if (isSupabaseConfigured) {
-      const seq = ++duplicateSeqRef.current;
-      let cancelled = false;
+    const seq = ++duplicateSeqRef.current;
+    let cancelled = false;
 
-      (async () => {
-        let match = null;
-        try {
-          match = await checkDuplicate(activeAmount);
-        } catch (err) {
-          console.error(err);
-        }
+    const timer = setTimeout(async () => {
+      try {
+        const result = await checkDuplicate(activeAmount, DUPLICATE_WINDOW_MINUTES);
         if (cancelled || seq !== duplicateSeqRef.current) return;
 
-        if (match) {
-          let when = new Date(match.occurred_at).getTime();
+        if (result?.duplicate && result.match) {
+          let when = new Date(result.match.occurredAt).getTime();
           if (Number.isNaN(when)) when = Date.now();
           const minsAgo = Math.max(1, Math.round((Date.now() - when) / 60000));
           setDuplicateInfo({ amount: activeAmount, minsAgo });
         } else {
           setDuplicateInfo(null);
         }
-      })();
+      } catch (err) {
+        console.error(err);
+        if (!cancelled && seq === duplicateSeqRef.current) {
+          setDuplicateInfo(null);
+        }
+      }
+    }, DUPLICATE_DEBOUNCE_MS);
 
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    const tenMinsAgo = Date.now() - 10 * 60 * 1000;
-    const match = expenses.find(
-      (e) => Math.abs(e.amount - activeAmount) < 0.001 && (e.createdAt || 0) >= tenMinsAgo
-    );
-
-    if (match) {
-      const minsAgo = Math.max(1, Math.round((Date.now() - match.createdAt) / 60000));
-      setDuplicateInfo({ amount: activeAmount, minsAgo });
-    } else {
-      setDuplicateInfo(null);
-    }
-    return undefined;
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [activeAmount, duplicateDismissed, expenses, notification.ts]);
 
   // Focus the amount field for foreign-currency notifications
@@ -167,33 +191,24 @@ export default function App() {
     } else if (type === 'dup') {
       // Ensure a recent RM 18.50 exists so the Duplicate Guard immediately triggers
       const hasRecent = expenses.some(
-        (e) => Math.abs(e.amount - 18.50) < 0.001 && Date.now() - (e.createdAt || 0) <= 10 * 60 * 1000
+        (e) =>
+          Math.abs(e.amount - 18.50) < 0.001 &&
+          Date.now() - (e.createdAt || 0) <= DUPLICATE_WINDOW_MINUTES * 60 * 1000
       );
       if (!hasRecent) {
         const seedTs = Date.now() - 1000 * 60 * 2;
         const seedRaw = 'Maybank MAE: Reload to TNG eWallet RM 18.50';
-        if (isSupabaseConfigured) {
-          const row = await logExpense({
+        try {
+          const row = await createExpense({
             amount: 18.50,
             source: 'Maybank MAE',
             category: 'Food & Drink',
             rawText: seedRaw,
             occurredAt: new Date(seedTs).toISOString()
           });
-          if (row) setExpenses((prev) => [dbRowToExpense(row), ...prev]);
-        } else {
-          setExpenses((prev) => [
-            {
-              id: 'dup-seed-' + Date.now(),
-              amount: 18.50,
-              category: 'Food & Drink',
-              source: 'Maybank MAE',
-              raw: seedRaw,
-              ts,
-              createdAt: seedTs
-            },
-            ...prev
-          ]);
+          if (row) setExpenses((prev) => [apiExpenseToUi(row), ...prev]);
+        } catch (err) {
+          console.error(err);
         }
       }
       applyNotification({
@@ -224,8 +239,8 @@ export default function App() {
       return;
     }
 
-    if (isSupabaseConfigured) {
-      const row = await logExpense({
+    try {
+      const row = await createExpense({
         amount: activeAmount,
         source: notification.source,
         category: categoryLabel,
@@ -233,38 +248,28 @@ export default function App() {
         occurredAt: timestampToIso(notification.ts)
       });
       if (!row) return;
-      setExpenses((prev) => [dbRowToExpense(row), ...prev]);
-    } else {
-      setExpenses((prev) => [
-        {
-          id: 'exp-' + Date.now(),
-          amount: activeAmount,
-          category: categoryLabel,
-          source: notification.source,
-          raw: notification.raw,
-          ts: notification.ts || nowTimestamp(),
-          createdAt: Date.now()
-        },
-        ...prev
-      ]);
+      setExpenses((prev) => [apiExpenseToUi(row), ...prev]);
+      setDuplicateDismissed(false);
+      showToast(`Saved ${formatRM(activeAmount)} · ${categoryLabel}`);
+    } catch (err) {
+      showToast('Save failed: ' + err.message);
     }
-
-    setDuplicateDismissed(false);
-    showToast(`Saved ${formatRM(activeAmount)} · ${categoryLabel}`);
   }
 
-  function markPending() {
-    setPendingItems((prev) => [
-      {
-        id: 'pend-' + Date.now(),
+  async function markPending() {
+    try {
+      const row = await createPending({
         amount: activeAmount,
         source: notification.source,
-        raw: notification.raw,
-        ts: notification.ts || nowTimestamp()
-      },
-      ...prev
-    ]);
-    showToast('Moved to Pending Review');
+        rawText: notification.raw,
+        occurredAt: timestampToIso(notification.ts)
+      });
+      if (!row) return;
+      setPendingItems((prev) => [apiPendingToUi(row), ...prev]);
+      showToast('Moved to Pending Review');
+    } catch (err) {
+      showToast('Move to pending failed: ' + err.message);
+    }
   }
 
   function skipCurrentNotification(message = 'Skipped') {
@@ -278,9 +283,15 @@ export default function App() {
     setDuplicateInfo(null);
   }
 
-  function restorePending(id) {
+  async function restorePending(id) {
     const item = pendingItems.find((pending) => pending.id === id);
     if (!item) return;
+    try {
+      await deletePending(id);
+    } catch (err) {
+      showToast('Restore failed: ' + err.message);
+      return;
+    }
     setPendingItems((prev) => prev.filter((pending) => pending.id !== id));
     applyNotification({
       amount: item.amount,
@@ -292,24 +303,22 @@ export default function App() {
   }
 
   async function handleDeleteExpense(id) {
-    if (isSupabaseConfigured) {
-      const { error } = await deleteExpenseById(id);
-      if (error) {
-        alert('Delete failed: ' + error.message);
-        return;
-      }
+    try {
+      await deleteExpense(id);
+    } catch (err) {
+      showToast('Delete failed: ' + err.message);
+      return;
     }
     setExpenses((prev) => prev.filter((expense) => expense.id !== id));
     showToast('Transaction deleted');
   }
 
   async function handleClearAllExpenses() {
-    if (isSupabaseConfigured) {
-      const { error } = await clearAllExpenseRows();
-      if (error) {
-        alert('Clear failed: ' + error.message);
-        return;
-      }
+    try {
+      await clearExpenses();
+    } catch (err) {
+      showToast('Clear failed: ' + err.message);
+      return;
     }
     setExpenses([]);
     showToast('All expenses cleared');
@@ -332,40 +341,63 @@ export default function App() {
     }
   }
 
-  function handleAddIncome({ title, amount, source }) {
-    setIncomes((prev) => [
-      {
-        id: 'inc-' + Date.now(),
+  async function handleAddIncome({ title, amount, source }) {
+    try {
+      const row = await createIncome({
         title,
         amount,
         source,
-        ts: nowTimestamp().split(' ')[0]
-      },
-      ...prev
-    ]);
-    showToast(`Added income ${formatRM(amount)}`);
+        occurredOn: nowTimestamp().split(' ')[0]
+      });
+      if (!row) return;
+      setIncomes((prev) => [apiIncomeToUi(row), ...prev]);
+      showToast(`Added income ${formatRM(amount)}`);
+    } catch (err) {
+      showToast('Add income failed: ' + err.message);
+    }
   }
 
-  function handleDeleteIncome(id) {
+  async function handleDeleteIncome(id) {
+    try {
+      await deleteIncome(id);
+    } catch (err) {
+      showToast('Delete income failed: ' + err.message);
+      return;
+    }
     setIncomes((prev) => prev.filter((income) => income.id !== id));
     showToast('Income removed');
   }
 
-  function handleAddSub({ name, amount }) {
-    setSubs((prev) => [
-      { id: 'sub-' + Date.now(), name, amount, active: true },
-      ...prev
-    ]);
-    showToast(`Added ${name}`);
+  async function handleAddSub({ name, amount }) {
+    try {
+      const row = await createSubscription({ name, amount });
+      if (!row) return;
+      setSubs((prev) => [apiSubscriptionToUi(row), ...prev]);
+      showToast(`Added ${name}`);
+    } catch (err) {
+      showToast('Add subscription failed: ' + err.message);
+    }
   }
 
-  function handleToggleSub(id) {
-    setSubs((prev) =>
-      prev.map((sub) => (sub.id === id ? { ...sub, active: !sub.active } : sub))
-    );
+  async function handleToggleSub(id) {
+    const sub = subs.find((item) => item.id === id);
+    if (!sub) return;
+    try {
+      const row = await toggleSubscription(id, !sub.active);
+      const updated = apiSubscriptionToUi(row);
+      setSubs((prev) => prev.map((item) => (item.id === id ? updated : item)));
+    } catch (err) {
+      showToast('Update subscription failed: ' + err.message);
+    }
   }
 
-  function handleDeleteSub(id) {
+  async function handleDeleteSub(id) {
+    try {
+      await deleteSubscription(id);
+    } catch (err) {
+      showToast('Delete subscription failed: ' + err.message);
+      return;
+    }
     setSubs((prev) => prev.filter((sub) => sub.id !== id));
   }
 
